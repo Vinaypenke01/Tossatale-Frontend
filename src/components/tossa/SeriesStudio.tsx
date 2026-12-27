@@ -115,6 +115,8 @@ export function SeriesStudio({ role = "writer" }: { role?: "writer" | "admin" })
   const [chapterContentInput, setChapterContentInput] = useState("");
   const [isSavingChapter, setIsSavingChapter] = useState(false);
   const [hasUnsavedChapterChanges, setHasUnsavedChapterChanges] = useState(false);
+  const [showBulkSubmitModal, setShowBulkSubmitModal] = useState(false);
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
 
   // Query: Categories List
   const { data: categoriesData } = useQuery({
@@ -423,6 +425,65 @@ export function SeriesStudio({ role = "writer" }: { role?: "writer" | "admin" })
   const activeChapterStats = useMemo(() => {
     return calculateReadingStats(chapterContentInput);
   }, [chapterContentInput]);
+
+  // Chapters eligible for one-click bulk submission (DRAFT or REJECTED)
+  const submittableChapters = useMemo(() => {
+    return chapters.filter((ch: any) => {
+      const st = ch.status || "DRAFT";
+      return st === "DRAFT" || st === "REJECTED";
+    });
+  }, [chapters]);
+
+  const incompleteSubmittableChapters = useMemo(() => {
+    return submittableChapters.filter((ch: any) => {
+      const words = ch.word_count || calculateReadingStats(ch.content || "").words || 0;
+      const chars = (ch.content || "").replace(/<[^>]*>/g, "").trim().length;
+      return !ch.id || (words < 5 && chars < 20);
+    });
+  }, [submittableChapters]);
+
+  // Handler: Bulk Submit All Draft/Revision Chapters in One Click
+  const handleBulkSubmitChapters = async () => {
+    if (!activeSeriesSlug) return;
+    if (submittableChapters.length === 0) {
+      toast.info("All chapters have already been submitted or published.");
+      return;
+    }
+    if (incompleteSubmittableChapters.length > 0) {
+      toast.error("Some chapters are incomplete", {
+        description: "Please save prose (at least 20 characters) for all draft chapters before submitting.",
+      });
+      return;
+    }
+
+    setIsBulkSubmitting(true);
+    try {
+      const res: any = await api.post(`${endpointPrefix}/${activeSeriesSlug}/chapters/submit-all/`, {});
+      const count = res?.data?.data?.submitted_count ?? res?.data?.submitted_count ?? submittableChapters.length;
+      toast.success(
+        isAdmin
+          ? `${count} ${count === 1 ? "chapter" : "chapters"} published live!`
+          : `${count} ${count === 1 ? "chapter" : "chapters"} submitted for editorial review!`,
+        {
+          description: isAdmin
+            ? `All chapters in "${seriesTitle}" are now live for readers.`
+            : `Your entire series "${seriesTitle}" is now queued for a single editorial review.`,
+        }
+      );
+      setShowBulkSubmitModal(false);
+      await Promise.all([
+        refetchChapters(),
+        refetchAllSeries(),
+        queryClient.invalidateQueries({ queryKey: [isAdmin ? "admin-stories" : "writer-stories"] }),
+      ]);
+    } catch (err: any) {
+      toast.error("Bulk submission failed", {
+        description: formatApiErrorMessage(err),
+      });
+    } finally {
+      setIsBulkSubmitting(false);
+    }
+  };
 
   // Stats across entire portfolio
   const ongoingSeriesCount = useMemo(() => {
@@ -1289,15 +1350,32 @@ export function SeriesStudio({ role = "writer" }: { role?: "writer" | "admin" })
                 </p>
               </div>
 
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={handleAddNewChapter}
-                className="gap-1.5 text-xs font-bold shadow-xs cursor-pointer"
-              >
-                <Plus className="size-3.5" /> Add Chapter
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeSeriesSlug && submittableChapters.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="soft"
+                    size="sm"
+                    onClick={() => setShowBulkSubmitModal(true)}
+                    className="gap-1.5 text-xs font-bold border border-primary/30 cursor-pointer"
+                  >
+                    <Sparkles className="size-3.5" />
+                    {isAdmin
+                      ? `Review & Publish All (${submittableChapters.length})`
+                      : `Review & Submit All (${submittableChapters.length})`}
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleAddNewChapter}
+                  className="gap-1.5 text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Plus className="size-3.5" /> Add Chapter
+                </Button>
+              </div>
             </div>
 
             {/* Chapter Roadmap Cards */}
@@ -1428,6 +1506,185 @@ export function SeriesStudio({ role = "writer" }: { role?: "writer" | "admin" })
             )}
           </Panel>
         </div>
+
+        {/* One-Click Series Review & Bulk Chapter Submission Modal */}
+        {showBulkSubmitModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200"
+            onClick={() => !isBulkSubmitting && setShowBulkSubmitModal(false)}
+          >
+            <div
+              className="relative flex flex-col w-full max-w-2xl max-h-[85vh] rounded-3xl border border-border bg-surface shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5 bg-surface-alt/40">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="size-4 text-primary shrink-0" />
+                    <h3 className="font-display text-lg sm:text-xl font-bold text-heading truncate">
+                      {isAdmin ? "Review & Publish All Chapters" : "Review & Submit Entire Series"}
+                    </h3>
+                  </div>
+                  <p className="mt-1 text-xs text-subtle">
+                    Review all {submittableChapters.length} draft/revised {submittableChapters.length === 1 ? "chapter" : "chapters"} for{" "}
+                    <strong className="text-heading">&ldquo;{seriesTitle}&rdquo;</strong> before submitting in one click.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isBulkSubmitting}
+                  onClick={() => setShowBulkSubmitModal(false)}
+                  aria-label="Close"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-subtle hover:bg-surface-hover hover:text-heading transition-colors cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              {/* Chapters Review Checklist */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-3">
+                {incompleteSubmittableChapters.length > 0 && (
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2.5">
+                    <AlertTriangle className="size-4 shrink-0 mt-0.5 text-amber-500" />
+                    <div>
+                      <strong className="block font-bold">
+                        {incompleteSubmittableChapters.length} {incompleteSubmittableChapters.length === 1 ? "chapter needs" : "chapters need"} content before submitting
+                      </strong>
+                      <span>
+                        Click &ldquo;Edit&rdquo; on any flagged chapter below to save prose (at least 20 characters), then submit all at once.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {chapters.map((ch: any, idx: number) => {
+                  const st = ch.status || "DRAFT";
+                  const isEligible = st === "DRAFT" || st === "REJECTED";
+                  const wordsCount = ch.word_count || calculateReadingStats(ch.content || "").words || 0;
+                  const charsCount = (ch.content || "").replace(/<[^>]*>/g, "").trim().length;
+                  const isReady = Boolean(ch.id) && (wordsCount >= 5 || charsCount >= 20);
+                  const readTime = Math.max(1, Math.ceil(wordsCount / 220));
+
+                  return (
+                    <div
+                      key={ch.id || idx}
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-xs",
+                        !isEligible
+                          ? "border-border/50 bg-surface-alt/25 opacity-75"
+                          : isReady
+                          ? "border-emerald-500/30 bg-emerald-500/5"
+                          : "border-amber-500/40 bg-amber-500/5"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-primary/10 font-mono text-xs font-bold text-primary">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-display font-bold text-sm text-heading truncate">
+                              {ch.title || `Chapter ${idx + 1}`}
+                            </span>
+                            <Badge
+                              tone={
+                                st === "PUBLISHED"
+                                  ? "success"
+                                  : st === "PENDING_REVIEW"
+                                  ? "warning"
+                                  : st === "REJECTED"
+                                  ? "error"
+                                  : "neutral"
+                              }
+                              className="text-[0.625rem] px-2 py-0.5 font-bold"
+                            >
+                              {st === "PUBLISHED"
+                                ? "Already Live"
+                                : st === "PENDING_REVIEW"
+                                ? "Already In Review"
+                                : st === "REJECTED"
+                                ? "Revised Draft"
+                                : "Draft"}
+                            </Badge>
+                          </div>
+                          <p className="text-[0.75rem] text-subtle mt-0.5">
+                            {wordsCount.toLocaleString()} words · ~{readTime}m read
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!isEligible ? (
+                          <span className="text-subtle font-medium">Skipped</span>
+                        ) : isReady ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                            <CheckCircle2 className="size-4" /> Ready
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBulkSubmitModal(false);
+                              handleOpenChapterEditor(idx);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                          >
+                            <PenLine className="size-3" /> Edit
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-alt/40 px-6 py-4">
+                <span className="text-xs text-subtle">
+                  Total: <strong className="text-heading">{submittableChapters.length}</strong>{" "}
+                  {submittableChapters.length === 1 ? "chapter" : "chapters"} will be{" "}
+                  {isAdmin ? "published" : "submitted together"}.
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghostOutline"
+                    size="sm"
+                    disabled={isBulkSubmitting}
+                    onClick={() => setShowBulkSubmitModal(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={isBulkSubmitting || incompleteSubmittableChapters.length > 0 || submittableChapters.length === 0}
+                    onClick={handleBulkSubmitChapters}
+                    className="gap-1.5 font-bold cursor-pointer"
+                  >
+                    {isBulkSubmitting ? (
+                      <>
+                        <RefreshCw className="size-3.5 animate-spin" />
+                        <span>{isAdmin ? "Publishing..." : "Submitting..."}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="size-3.5" />
+                        <span>
+                          {isAdmin
+                            ? `Publish All (${submittableChapters.length})`
+                            : `Submit All Chapters (${submittableChapters.length})`}
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </AppShell>
     );
   }

@@ -99,9 +99,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", type: "image/webp", href: favicon96 },
-      { rel: "shortcut icon", type: "image/webp", href: favicon96 },
-      { rel: "apple-touch-icon", href: favicon96 },
+      { rel: "icon", type: "image/png", href: "/favicon.png" },
+      { rel: "shortcut icon", type: "image/png", href: "/favicon.png" },
+      { rel: "apple-touch-icon", href: "/favicon.png" },
+      { rel: "icon", type: "image/webp", sizes: "96x96", href: favicon96 },
       { rel: "manifest", href: "/site.webmanifest" },
     ],
     scripts: [
@@ -113,6 +114,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         src: "https://www.googletagmanager.com/gtag/js?id=G-CCS6BGLGJF",
         async: true,
+      },
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          name: "tossatale",
+          url: "https://tossatale.com",
+          logo: "https://tossatale.com/favicon.png",
+        }),
       },
     ],
   }),

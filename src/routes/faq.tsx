@@ -24,6 +24,7 @@ export const Route = createFileRoute("/faq")({
         property: "og:description",
         content: "Find answers about Press & Partnerships, Submissions, Gift Cards, and Platform features.",
       },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: FaqPage,

@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -37,7 +37,6 @@ export const Route = createFileRoute("/auth")({
       },
       { property: "og:title", content: "Sign In / Writer Registration — tossatale" },
       { property: "og:description", content: "Stories worth slowing down for." },
-      { name: "robots", content: "noindex" },
     ],
   }),
   component: AuthPage,
@@ -145,66 +144,78 @@ function AuthPage() {
   const isVerifyOtp = mode === "verify-otp";
   const isUpgrade = mode === "upgrade";
 
-  // Google Auth Button Rendering
+  // Keep latest Google credential handler in a ref so the Google button effect
+  // never tears down and flickers when AuthContext or router state updates.
+  const googleHandlerRef = useRef<(response: { credential?: string }) => Promise<void>>(async () => { });
+  googleHandlerRef.current = async (response: { credential?: string }) => {
+    if (!response.credential) {
+      toast.error("Google authentication failed. No credential returned.");
+      return;
+    }
+    setIsSubmitting(true);
+    let didNavigate = false;
+    try {
+      const res = await googleLogin(response.credential);
+      const userObj = res.data?.user;
+      toast.success("Welcome to Tossatale!", {
+        description: `Signed in as ${userObj?.first_name || userObj?.email || "Reader"}.`,
+      });
+
+      didNavigate = true;
+      if (userObj?.role === "ADMIN") {
+        await navigate({ to: "/admin" });
+      } else if (userObj?.role === "WRITER") {
+        await navigate({ to: "/writer" });
+      } else {
+        await navigate({ to: "/" });
+      }
+    } catch (err: any) {
+      didNavigate = false;
+      const errMsg = (err.message || "").toLowerCase();
+      const errCode = (err.error_code || err.code || "").toUpperCase();
+      if (
+        errCode === "WRITER_GOOGLE_LOGIN_BLOCKED" ||
+        errMsg.includes("google login is only available for readers") ||
+        errMsg.includes("google login is not supported for writer") ||
+        (errMsg.includes("google") && errMsg.includes("writer"))
+      ) {
+        try {
+          const base64Url = response.credential.split(".")[1];
+          if (base64Url) {
+            const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+            const jsonPayload = decodeURIComponent(
+              atob(base64)
+                .split("")
+                .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+                .join(""),
+            );
+            const decoded = JSON.parse(jsonPayload);
+            if (decoded?.email) {
+              setBlockedGoogleEmail(decoded.email);
+            }
+          }
+        } catch (_) { }
+        setShowWriterGoogleBlockModal(true);
+        return;
+      }
+      toast.error("Google Sign-In Failed", {
+        description: err.message || "Could not complete Google authentication.",
+      });
+    } finally {
+      if (!didNavigate) {
+        setIsSubmitting(false);
+      }
+    }
+  };
+
+  // Google Auth Button Rendering (stable dependencies prevent re-mount flicker)
   useEffect(() => {
     if (mode !== "signin" || isMaintenance) return;
 
     const initGoogle = () => {
       import("@/lib/googleAuth").then(({ setupGoogleAuth, renderGoogleButton }) => {
-        const ready = setupGoogleAuth(async (response: { credential?: string }) => {
-          if (!response.credential) {
-            toast.error("Google authentication failed. No credential returned.");
-            return;
-          }
-          setIsSubmitting(true);
-          try {
-            const res = await googleLogin(response.credential);
-            const userObj = res.data?.user;
-            toast.success("Welcome to Tossatale!", {
-              description: `Signed in as ${userObj?.first_name || userObj?.email || "Reader"}.`,
-            });
-
-            if (userObj?.role === "ADMIN") {
-              navigate({ to: "/admin" });
-            } else if (userObj?.role === "WRITER") {
-              navigate({ to: "/writer" });
-            } else {
-              navigate({ to: "/" });
-            }
-          } catch (err: any) {
-            const errMsg = (err.message || "").toLowerCase();
-            const errCode = (err.error_code || err.code || "").toUpperCase();
-            if (
-              errCode === "WRITER_GOOGLE_LOGIN_BLOCKED" ||
-              errMsg.includes("google login is only available for readers") ||
-              errMsg.includes("google login is not supported for writer") ||
-              (errMsg.includes("google") && errMsg.includes("writer"))
-            ) {
-              try {
-                const base64Url = response.credential.split(".")[1];
-                if (base64Url) {
-                  const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-                  const jsonPayload = decodeURIComponent(
-                    atob(base64)
-                      .split("")
-                      .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-                      .join(""),
-                  );
-                  const decoded = JSON.parse(jsonPayload);
-                  if (decoded?.email) {
-                    setBlockedGoogleEmail(decoded.email);
-                  }
-                }
-              } catch (_) {}
-              setShowWriterGoogleBlockModal(true);
-              return;
-            }
-            toast.error("Google Sign-In Failed", {
-              description: err.message || "Could not complete Google authentication.",
-            });
-          } finally {
-            setIsSubmitting(false);
-          }
+        const ready = setupGoogleAuth((response: { credential?: string }) => {
+          void googleHandlerRef.current(response);
         });
 
         if (ready) {
@@ -222,9 +233,9 @@ function AuthPage() {
       });
     };
 
-    const timer = setTimeout(initGoogle, 250);
+    const timer = setTimeout(initGoogle, 120);
     return () => clearTimeout(timer);
-  }, [mode, isMaintenance, googleLogin, navigate]);
+  }, [mode, isMaintenance]);
 
   const handleModeSwitch = (newMode: AuthMode) => {
     setMode(newMode);
@@ -454,6 +465,7 @@ function AuthPage() {
 
     setIsSubmitting(true);
     setErrors({});
+    let didNavigate = false;
 
     try {
       if (mode === "signin") {
@@ -465,12 +477,13 @@ function AuthPage() {
           description: `Welcome back, ${userObj?.first_name || userObj?.full_name || "User"}!`,
         });
 
+        didNavigate = true;
         if (userRole === "ADMIN") {
-          navigate({ to: "/admin" });
+          await navigate({ to: "/admin" });
         } else if (userRole === "WRITER") {
-          navigate({ to: "/writer" });
+          await navigate({ to: "/writer" });
         } else {
-          navigate({ to: "/reader" });
+          await navigate({ to: "/reader" });
         }
       } else {
         const nameParts = fullName.trim().split(" ");
@@ -501,9 +514,11 @@ function AuthPage() {
           description: "Welcome to Tossatale! Navigating to your Writer Studio...",
         });
 
-        navigate({ to: "/writer" });
+        didNavigate = true;
+        await navigate({ to: "/writer" });
       }
     } catch (err: any) {
+      didNavigate = false;
       const serverErrors: FormErrors = {};
       let mainTitle = "Authentication failed";
       let detailDesc = "An error occurred while processing your request. Please try again.";
@@ -554,7 +569,9 @@ function AuthPage() {
       setErrors(serverErrors);
       toast.error(mainTitle, { description: detailDesc });
     } finally {
-      setIsSubmitting(false);
+      if (!didNavigate) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -756,7 +773,7 @@ function AuthPage() {
           {!isMaintenance && mode === "signin" && (
             <div className="mt-6">
               <div className="rounded-2xl border border-border/80 bg-surface/50 p-4 text-center">
-                <div id="google-signin-btn-container" className="min-h-[40px] flex items-center justify-center" />
+                <div id="google-signin-btn-container" className="h-[44px] flex items-center justify-center" />
                 <p className="mt-2 text-[0.75rem] text-subtle">
                   Instant access to bookmarks and saved stories
                 </p>

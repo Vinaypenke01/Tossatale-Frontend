@@ -25,6 +25,7 @@ export const Route = createFileRoute("/upcoming-projects")({
         property: "og:description",
         content: "Discover short films and original productions coming soon.",
       },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: UpcomingProjectsPage,

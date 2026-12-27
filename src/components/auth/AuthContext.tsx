@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, setAuthTokens, clearAuthTokens, getAuthToken } from "@/lib/api";
 
 export interface User {
@@ -55,7 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ? normalizeUserRole(user.role)
     : (typeof window !== "undefined" ? normalizeUserRole(localStorage.getItem("tossatale_user_role")) : "reader");
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     const token = getAuthToken();
     if (!token) {
       setUser(null);
@@ -78,13 +78,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshUser();
-  }, []);
+  }, [refreshUser]);
 
-  const login = async (credentials: any) => {
+  const login = useCallback(async (credentials: any) => {
     const res = await api.post("/auth/login/", credentials);
     if (res.success && res.data) {
       const { access, refresh, user: userData } = res.data;
@@ -112,9 +112,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return res;
-  };
+  }, []);
 
-  const googleLogin = async (idToken: string) => {
+  const googleLogin = useCallback(async (idToken: string) => {
     const res = await api.post("/auth/google/", { id_token: idToken });
     if (res.success && res.data) {
       const { access, refresh, user: userData } = res.data;
@@ -140,9 +140,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return res;
-  };
+  }, []);
 
-  const register = async (data: any) => {
+  const register = useCallback(async (data: any) => {
     const res = await api.post("/auth/register/", data);
     if (res.success && res.data) {
       const { access, refresh, user: userData, requires_otp } = res.data;
@@ -158,9 +158,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return res;
-  };
+  }, []);
 
-  const verifyRegistrationOtp = async (email: string, otp: string) => {
+  const verifyRegistrationOtp = useCallback(async (email: string, otp: string) => {
     const res = await api.post("/auth/register/verify-otp/", { email, otp });
     if (res.success && res.data) {
       const { access, refresh, user: userData } = res.data;
@@ -176,13 +176,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return res;
-  };
+  }, []);
 
-  const resendRegistrationOtp = async (email: string) => {
+  const resendRegistrationOtp = useCallback(async (email: string) => {
     return await api.post("/auth/register/resend-otp/", { email });
-  };
+  }, []);
 
-  const upgradeToWriter = async (data: any) => {
+  const upgradeToWriter = useCallback(async (data: any) => {
     const res = await api.post("/auth/upgrade-to-writer/", data);
     if (res.success && res.data) {
       const { tokens, user: userData } = res.data;
@@ -199,9 +199,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return res;
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       const refresh = typeof window !== "undefined" ? localStorage.getItem("tossatale_refresh_token") : null;
       if (refresh) {
@@ -218,25 +218,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.dispatchEvent(new Event("storage"));
       }
     }
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      user,
+      role,
+      isAuthenticated: !!user,
+      isLoading,
+      login,
+      googleLogin,
+      register,
+      upgradeToWriter,
+      verifyRegistrationOtp,
+      resendRegistrationOtp,
+      logout,
+      refreshUser,
+    }),
+    [
+      user,
+      role,
+      isLoading,
+      login,
+      googleLogin,
+      register,
+      upgradeToWriter,
+      verifyRegistrationOtp,
+      resendRegistrationOtp,
+      logout,
+      refreshUser,
+    ],
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        role,
-        isAuthenticated: !!user,
-        isLoading,
-        login,
-        googleLogin,
-        register,
-        upgradeToWriter,
-        verifyRegistrationOtp,
-        resendRegistrationOtp,
-        logout,
-        refreshUser,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

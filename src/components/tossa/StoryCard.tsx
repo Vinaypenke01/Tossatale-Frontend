@@ -97,9 +97,9 @@ export function StoryCard({
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="font-sans text-[0.6875rem] font-black tracking-[0.16em] text-primary uppercase">
+            <CategoryPill className="px-2.5 py-0.5 text-[0.625rem]">
               {story.category}
-            </span>
+            </CategoryPill>
           </div>
           <h3 className="mt-1 line-clamp-2 font-display text-[1.0625rem] font-bold leading-snug text-heading group-hover:text-primary-hover">
             {story.title}

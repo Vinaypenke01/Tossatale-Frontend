@@ -24,6 +24,7 @@ export const Route = createFileRoute("/blogs/")({
       },
       { property: "og:title", content: "Our blogs — tossatale" },
       { property: "og:description", content: "A place for curious minds, thoughtful ideas, and things worth discovering." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: BlogsPage,

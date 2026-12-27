@@ -85,9 +85,10 @@ export function CategoryPill({
     <span
       className={cn(
         "inline-flex items-center rounded-full px-3 py-1 font-sans text-[0.6875rem] font-bold tracking-[0.14em] uppercase",
-        tone === "light" && "bg-primary-light text-primary-hover",
+        tone === "light" &&
+          "border border-primary/35 bg-white/85 dark:bg-primary/15 text-primary-hover dark:text-primary shadow-2xs",
         tone === "solid" && "bg-primary text-primary-foreground",
-        tone === "onImage" && "bg-white/90 text-primary-hover backdrop-blur",
+        tone === "onImage" && "border border-white/60 bg-white/90 text-primary-hover backdrop-blur",
         className,
       )}
     >

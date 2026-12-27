@@ -21,6 +21,7 @@ export const Route = createFileRoute("/videos/")({
       },
       { property: "og:title", content: "Our Short films — tossatale" },
       { property: "og:description", content: "Short films and visual storytelling from tossatale." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: VideosIndexPage,

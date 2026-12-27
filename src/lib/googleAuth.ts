@@ -61,7 +61,7 @@ export function renderGoogleButton(
   }
 
   // Prevent re-rendering and screen flicker if already rendered
-  if (container.dataset.rendered === "true" && container.children.length > 0) {
+  if (container.dataset["rendered"] === "true" && container.children.length > 0) {
     return;
   }
 
@@ -74,7 +74,7 @@ export function renderGoogleButton(
       text: options.text || "signin_with",
       shape: options.shape || "pill",
     });
-    container.dataset.rendered = "true";
+    container.dataset["rendered"] = "true";
   } catch (e) {
     console.warn("Failed to render Google button:", e);
   }

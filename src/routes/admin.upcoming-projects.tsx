@@ -5,6 +5,7 @@ import {
   Edit2,
   Folder,
   Image as ImageIcon,
+  Loader2,
   Plus,
   Send,
   Trash2,
@@ -63,6 +64,7 @@ function AdminUpcomingProjects() {
 
   const [activeEditingId, setActiveEditingId] = useState<string | number | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   // Fetch upcoming projects from API
   const { data: apiProjects, isLoading } = useQuery({
@@ -88,15 +90,94 @@ function AdminUpcomingProjects() {
     setActiveEditingId(null);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCoverImage(reader.result as string);
-        toast.success("Cover image attached!");
+  const compressImageToDataUrl = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1400;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Canvas context unavailable"));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", 0.8));
+        } catch (err) {
+          reject(err);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
       };
-      reader.readAsDataURL(file);
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Could not decode image file"));
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset input so re-selecting the same file works cleanly
+    e.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select a valid image file (PNG, JPG, WebP).");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Image is too large", {
+        description: "Please choose an image smaller than 10 MB.",
+      });
+      return;
+    }
+
+    setIsUploadingImage(true);
+    try {
+      // 1. Upload to backend MediaUploadView (Cloudinary CDN when configured)
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("folder", "upcoming_projects");
+        const res = await api.post("/media/upload/", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        const cdnUrl = res.data?.data?.url || res.data?.url;
+        if (cdnUrl) {
+          setCoverImage(cdnUrl);
+          toast.success("Cover image uploaded!");
+          return;
+        }
+      } catch {
+        // Fall through to lightweight client-side compressed data URI
+      }
+
+      // 2. Fallback: resize & compress on canvas so payload stays small and UI never freezes
+      const compressed = await compressImageToDataUrl(file);
+      setCoverImage(compressed);
+      toast.success("Cover image attached!");
+    } catch (err: any) {
+      toast.error("Failed to process image", {
+        description: err?.message || "Please try another image or paste an image URL.",
+      });
+    } finally {
+      setIsUploadingImage(false);
     }
   };
 
@@ -182,7 +263,7 @@ function AdminUpcomingProjects() {
                 Cancel Edit
               </Button>
             )}
-            <Button onClick={handleSave} disabled={isPublishing}>
+            <Button onClick={handleSave} disabled={isPublishing || isUploadingImage}>
               <Send className="size-4" /> {isPublishing ? "Saving..." : activeEditingId ? "Update Project" : "Publish Project"}
             </Button>
           </div>
@@ -272,20 +353,38 @@ function AdminUpcomingProjects() {
                   </div>
                 ) : (
                   <div
-                    onClick={() => fileInputRef.current?.click()}
-                    className="grid aspect-video w-full cursor-pointer place-items-center rounded-2xl border-2 border-dashed border-border bg-surface-alt/40 transition-colors hover:border-primary/50"
+                    onClick={() => !isUploadingImage && fileInputRef.current?.click()}
+                    className={cn(
+                      "grid aspect-video w-full cursor-pointer place-items-center rounded-2xl border-2 border-dashed border-border bg-surface-alt/40 transition-colors hover:border-primary/50",
+                      isUploadingImage && "pointer-events-none opacity-70",
+                    )}
                   >
                     <span className="flex flex-col items-center gap-2 text-[0.875rem] text-subtle font-medium">
-                      <ImageIcon className="size-6 text-primary" /> Click to upload image
+                      {isUploadingImage ? (
+                        <>
+                          <Loader2 className="size-6 animate-spin text-primary" /> Processing &amp; uploading image…
+                        </>
+                      ) : (
+                        <>
+                          <ImageIcon className="size-6 text-primary" /> Click to upload image (PNG, JPG, WebP · max 10 MB)
+                        </>
+                      )}
                     </span>
                   </div>
                 )}
 
-                <Input
-                  value={coverImage}
-                  onChange={(e) => setCoverImage(e.target.value)}
-                  placeholder="Or paste image URL (https://...)"
-                />
+                {coverImage.startsWith("data:") ? (
+                  <p className="text-[0.75rem] font-medium text-emerald-600 dark:text-emerald-400">
+                    Optimized cover image attached from device. Click &ldquo;Remove&rdquo; above to paste an external URL instead.
+                  </p>
+                ) : (
+                  <Input
+                    value={coverImage}
+                    onChange={(e) => setCoverImage(e.target.value)}
+                    disabled={isUploadingImage}
+                    placeholder="Or paste image URL (https://...)"
+                  />
+                )}
               </div>
             </Field>
 

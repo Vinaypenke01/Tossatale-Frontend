@@ -40,6 +40,7 @@ export const Route = createFileRoute("/search")({
       },
       { property: "og:title", content: "Search — tossatale" },
       { property: "og:description", content: "Search the whole tossatale library." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: SearchPage,

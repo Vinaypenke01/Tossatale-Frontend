@@ -19,6 +19,7 @@ export const Route = createFileRoute("/categories")({
       },
       { property: "og:title", content: "Categories — tossatale" },
       { property: "og:description", content: "Explore tossatale by category." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: CategoriesPage,
