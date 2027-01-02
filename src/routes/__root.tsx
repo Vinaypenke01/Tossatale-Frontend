@@ -10,7 +10,6 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import favicon96 from "@/assets/favicon-96x96.webp?url";
 import { reportTossataleError } from "../lib/error-reporting";
 
 function NotFoundComponent() {
@@ -99,10 +98,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
+      { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon.png" },
       { rel: "shortcut icon", type: "image/png", href: "/favicon.png" },
-      { rel: "apple-touch-icon", href: "/favicon.png" },
-      { rel: "icon", type: "image/webp", sizes: "96x96", href: favicon96 },
+      { rel: "apple-touch-icon", sizes: "96x96", href: "/favicon.png" },
+      { rel: "icon", type: "image/webp", sizes: "96x96", href: "/favicon.webp" },
       { rel: "manifest", href: "/site.webmanifest" },
     ],
     scripts: [
